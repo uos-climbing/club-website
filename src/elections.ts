@@ -161,11 +161,18 @@ document.addEventListener('DOMContentLoaded', () => {
                     : 'px-4 py-2 rounded-lg font-bold tracking-widest uppercase text-sm border bg-red-400/10 border-red-400/50 text-red-400';
             }
 
-            if (!status.electionsOpen) {
-                // Hide portal, show closed message
-                if (portal) portal.classList.add('hidden');
+            // Counts are hidden while voting is open, so once it closes the portal
+            // switches to a read-only results view (if there is anything to show).
+            const resultsMode = !status.electionsOpen;
+            const votedRoles: Record<string, string> = status.votedRoles || {};
+            const canVote = status.electionsOpen && status.eligibleToVote;
+            if (resultsMode) {
                 if (closedMessage) closedMessage.classList.remove('hidden');
-                return; // stop rendering internal portal state
+                if (candidates.length === 0 && referendums.length === 0) {
+                    if (portal) portal.classList.add('hidden');
+                    return; // nothing to show
+                }
+                if (portal) portal.classList.remove('hidden');
             } else {
                 if (portal) portal.classList.remove('hidden');
                 if (closedMessage) closedMessage.classList.add('hidden');
@@ -218,6 +225,26 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (myVoteStatus) myVoteStatus.classList.add('hidden');
             }
 
+            if (resultsMode) {
+                // Read-only results: no applying, withdrawing or personal status boxes.
+                candidateApplySection?.classList.add('hidden');
+                myCandidateStatus?.classList.add('hidden');
+                myVoteStatus?.classList.add('hidden');
+            }
+
+            const eligibilityNotice =
+                status.electionsOpen && !status.eligibleToVote
+                    ? `
+                <div class="glass-card !p-4 border border-amber-500/30 bg-amber-500/10 mb-6">
+                    <p class="text-sm text-amber-300">Only members with an active membership can vote. You can still read the manifestos below.</p>
+                </div>`
+                    : resultsMode
+                      ? `
+                <div class="glass-card !p-4 border border-white/10 mb-6">
+                    <p class="text-sm text-slate-300">Voting has closed. Final results are shown below.</p>
+                </div>`
+                      : '';
+
             // Group Candidates by Role
             if (candidates.length === 0) {
                 candidatesList.innerHTML = `
@@ -267,10 +294,11 @@ document.addEventListener('DOMContentLoaded', () => {
                             `
                                     : '';
 
+                                const votedThisRole = votedRoles[c.role];
                                 const mainBtn =
-                                    !status.hasVoted && !status.isCandidate
+                                    canVote && !votedThisRole
                                         ? `
-                                <button class="btn-outline w-full !py-2 !text-xs !border-purple-400 !text-purple-400 hover:!bg-purple-400 hover:!text-white vote-btn transition-colors mt-auto" data-id="${escapeHTML(c.id)}" data-name="${safeName}">
+                                <button class="btn-outline w-full !py-2 !text-xs !border-purple-400 !text-purple-400 hover:!bg-purple-400 hover:!text-white vote-btn transition-colors mt-auto" data-id="${escapeHTML(c.id)}" data-name="${safeName}" data-role="${escapeHTML(c.role)}">
                                     Vote for ${safeName.split(' ')[0]}
                                 </button>
                             `
@@ -278,9 +306,18 @@ document.addEventListener('DOMContentLoaded', () => {
 
                                 return `
                             <div class="glass-card !p-5 border border-white/5 relative group flex flex-col h-full bg-slate-800/20 hover:bg-slate-800/40 transition-colors">
-                                <div class="absolute top-4 right-4 text-xs font-bold px-2 py-1 bg-brand-gold-muted/20 text-brand-gold-muted rounded-full">
+                                ${
+                                    c.voteCount !== null && c.voteCount !== undefined
+                                        ? `<div class="absolute top-4 right-4 text-xs font-bold px-2 py-1 bg-brand-gold-muted/20 text-brand-gold-muted rounded-full">
                                     ${escapeHTML(c.voteCount)} Votes
-                                </div>
+                                </div>`
+                                        : ''
+                                }
+                                ${
+                                    votedThisRole === c.id
+                                        ? `<div class="absolute bottom-4 right-4 text-[10px] uppercase font-bold px-2 py-1 bg-purple-500/20 text-purple-300 rounded">Your vote</div>`
+                                        : ''
+                                }
                                 ${slideBadge}
                                 <h5 class="text-white text-lg font-bold mb-3 pr-24">${safeName}</h5>
                                 <p class="text-sm text-slate-300 mb-6 whitespace-pre-wrap leading-relaxed flex-grow">${safeManifesto}</p>
@@ -297,17 +334,18 @@ document.addEventListener('DOMContentLoaded', () => {
                     }
                 }
 
-                candidatesList.innerHTML = listHtml;
+                candidatesList.innerHTML = eligibilityNotice + listHtml;
 
                 // Attach vote listeners
-                if (!status.hasVoted && !status.isCandidate) {
+                if (canVote) {
                     document.querySelectorAll('.vote-btn').forEach((btn) => {
                         btn.addEventListener('click', async (e) => {
                             const id = (e.currentTarget as HTMLElement).dataset.id;
                             const name = (e.currentTarget as HTMLElement).dataset.name;
+                            const role = (e.currentTarget as HTMLElement).dataset.role;
                             if (id) {
                                 const confirmed = await showConfirmModal(
-                                    `Are you sure you want to cast your final vote for ${name}? You CANNOT change this later.`
+                                    `Cast your vote for ${name} as ${role}? You can vote once per position and CANNOT change it later.`
                                 );
                                 if (confirmed) {
                                     try {
@@ -357,43 +395,34 @@ document.addEventListener('DOMContentLoaded', () => {
                             `
                                     : '';
 
-                                // Voting controls or Results
-                                let interactiveSection: string;
-
-                                if (ref.myVote) {
-                                    // User has voted, show results and their vote
-                                    interactiveSection = `
-                                    <div class="mt-4 pt-4 border-t border-white/10">
-                                        <p class="text-xs text-brand-gold font-bold mb-3 uppercase tracking-wider">Results (You voted: ${escapeHTML(ref.myVote.toUpperCase())})</p>
+                                // Voting controls or results. Tallies are null (hidden) while voting is open.
+                                const hasTallies = ref.yesCount !== null && ref.yesCount !== undefined;
+                                const talliesHtml = hasTallies
+                                    ? `
                                         <div class="flex gap-4 text-sm font-medium">
                                             <div class="text-emerald-400 flex-1 bg-emerald-400/10 rounded px-3 py-2 text-center border border-emerald-400/20">For: ${escapeHTML(ref.yesCount)}</div>
                                             <div class="text-red-400 flex-1 bg-red-400/10 rounded px-3 py-2 text-center border border-red-400/20">Against: ${escapeHTML(ref.noCount)}</div>
                                             <div class="text-slate-400 flex-1 bg-slate-400/10 rounded px-3 py-2 text-center border border-slate-400/20">Abstain: ${escapeHTML(ref.abstainCount)}</div>
-                                        </div>
-                                    </div>
-                                `;
-                                } else if (isAdmin) {
-                                    // Admin viewing results without voting themselves (or admin who hasn't voted yet)
-                                    interactiveSection = `
-                                    <div class="mt-4 pt-4 border-t border-white/10 flex flex-col sm:flex-row gap-4">
-                                        <div class="flex-1 flex gap-2">
-                                            <button class="vote-ref-btn btn-outline flex-1 !py-2 !text-xs !border-emerald-500/50 !text-emerald-400 hover:!bg-emerald-500 hover:!text-white" data-id="${escapeHTML(ref.id)}" data-choice="yes">Vote For</button>
-                                            <button class="vote-ref-btn btn-outline flex-1 !py-2 !text-xs !border-red-500/50 !text-red-400 hover:!bg-red-500 hover:!text-white" data-id="${escapeHTML(ref.id)}" data-choice="no">Vote Against</button>
-                                            <button class="vote-ref-btn btn-outline flex-1 !py-2 !text-xs !border-slate-500/50 !text-slate-400 hover:!bg-slate-500 hover:!text-white" data-id="${escapeHTML(ref.id)}" data-choice="abstain">Abstain</button>
-                                        </div>
-                                        <div class="sm:w-32 text-right">
-                                            <p class="text-[10px] text-slate-500 uppercase tracking-widest mb-1">Current Standings</p>
-                                            <div class="text-xs text-slate-300 font-mono">${escapeHTML(ref.yesCount)} Y / ${escapeHTML(ref.noCount)} N / ${escapeHTML(ref.abstainCount)} A</div>
-                                        </div>
-                                    </div>
-                                `;
-                                } else {
-                                    // Regular user who hasn't voted yet
+                                        </div>`
+                                    : `<p class="text-xs text-slate-500">Results are shown when voting closes.</p>`;
+
+                                let interactiveSection: string;
+                                if (canVote && !ref.myVote) {
                                     interactiveSection = `
                                     <div class="mt-4 pt-4 border-t border-white/10 flex gap-2">
                                         <button class="vote-ref-btn btn-outline flex-1 !py-2 !text-xs !border-emerald-500/50 !text-emerald-400 hover:!bg-emerald-500 hover:!text-white" data-id="${escapeHTML(ref.id)}" data-choice="yes">Vote For</button>
                                         <button class="vote-ref-btn btn-outline flex-1 !py-2 !text-xs !border-red-500/50 !text-red-400 hover:!bg-red-500 hover:!text-white" data-id="${escapeHTML(ref.id)}" data-choice="no">Vote Against</button>
                                         <button class="vote-ref-btn btn-outline flex-1 !py-2 !text-xs !border-slate-500/50 !text-slate-400 hover:!bg-slate-500 hover:!text-white" data-id="${escapeHTML(ref.id)}" data-choice="abstain">Abstain</button>
+                                    </div>
+                                `;
+                                } else {
+                                    const heading = ref.myVote
+                                        ? `Results (You voted: ${escapeHTML(ref.myVote.toUpperCase())})`
+                                        : 'Results';
+                                    interactiveSection = `
+                                    <div class="mt-4 pt-4 border-t border-white/10">
+                                        <p class="text-xs text-brand-gold font-bold mb-3 uppercase tracking-wider">${heading}</p>
+                                        ${talliesHtml}
                                     </div>
                                 `;
                                 }

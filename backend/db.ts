@@ -213,6 +213,19 @@ function initializeDatabase() {
         db.run('ALTER TABLE users ADD COLUMN faveCrag TEXT', (err) => {});
         db.run('ALTER TABLE users ADD COLUMN bio TEXT', (err) => {});
         db.run('ALTER TABLE users ADD COLUMN profilePhoto TEXT', (err) => {});
+        // Membership-card QR / public verify token. Deliberately separate from
+        // calendarToken: anyone who scans a card must not get the member's private
+        // iCal booking feed. Backfilled on every boot for any user still missing one.
+        db.run('ALTER TABLE users ADD COLUMN verifyToken TEXT', () => {
+            db.all('SELECT id FROM users WHERE verifyToken IS NULL', [], (err, rows) => {
+                if (!err && rows && rows.length > 0) {
+                    const stmt = db.prepare('UPDATE users SET verifyToken = ? WHERE id = ?');
+                    rows.forEach((row: any) => stmt.run([crypto.randomUUID(), row.id]));
+                    stmt.finalize();
+                }
+            });
+            db.run('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_verify_token ON users(verifyToken)', () => {});
+        });
 
         // Sessions Table
         db.run(`CREATE TABLE IF NOT EXISTS sessions (
@@ -278,12 +291,45 @@ function initializeDatabase() {
         )`);
 
         // Votes Table
+        // One vote per member per committee position (role).
         db.run(`CREATE TABLE IF NOT EXISTS votes (
-            userId TEXT PRIMARY KEY,
+            userId TEXT NOT NULL,
+            role TEXT NOT NULL,
             candidateId TEXT NOT NULL,
+            PRIMARY KEY (userId, role),
             FOREIGN KEY (userId) REFERENCES users(id),
             FOREIGN KEY (candidateId) REFERENCES users(id)
         )`);
+        // Migrate the old one-vote-per-election table (PRIMARY KEY userId, no role column):
+        // rebuild it keyed on (userId, role), taking each vote's role from its candidate.
+        db.all('PRAGMA table_info(votes)', (err, cols: any[]) => {
+            if (err || !Array.isArray(cols) || cols.some((c) => c.name === 'role')) return;
+            db.exec(
+                `BEGIN IMMEDIATE;
+                CREATE TABLE votes_by_role (
+                    userId TEXT NOT NULL,
+                    role TEXT NOT NULL,
+                    candidateId TEXT NOT NULL,
+                    PRIMARY KEY (userId, role),
+                    FOREIGN KEY (userId) REFERENCES users(id),
+                    FOREIGN KEY (candidateId) REFERENCES users(id)
+                );
+                INSERT OR IGNORE INTO votes_by_role (userId, role, candidateId)
+                    SELECT v.userId, COALESCE(c.role, ''), v.candidateId
+                    FROM votes v LEFT JOIN candidates c ON c.userId = v.candidateId;
+                DROP TABLE votes;
+                ALTER TABLE votes_by_role RENAME TO votes;
+                COMMIT;`,
+                (migrationErr) => {
+                    if (migrationErr) {
+                        console.error('votes table migration failed:', migrationErr.message);
+                        db.exec('ROLLBACK', () => {});
+                    } else {
+                        console.log('Migrated votes table to one vote per member per position.');
+                    }
+                }
+            );
+        });
 
         // Referendums Table
         db.run(`CREATE TABLE IF NOT EXISTS referendums (
@@ -415,7 +461,7 @@ function initializeDatabase() {
                         currentMonth < 8 ? `${currentYear - 1}/${currentYear}` : `${currentYear}/${currentYear + 1}`;
 
                     db.run(
-                        'INSERT INTO users (id, firstName, lastName, name, email, passwordHash, role, membershipStatus, membershipYear, calendarToken, emailVerified) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                        'INSERT INTO users (id, firstName, lastName, name, email, passwordHash, role, membershipStatus, membershipYear, calendarToken, verifyToken, emailVerified) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
                         [
                             'user_root',
                             'Root',
@@ -426,6 +472,7 @@ function initializeDatabase() {
                             'committee',
                             'active',
                             membershipYear,
+                            crypto.randomUUID(),
                             crypto.randomUUID(),
                             1
                         ],

@@ -6,7 +6,8 @@ export interface Candidate {
     manifesto: string;
     role: string;
     presentationLink?: string;
-    voteCount: number;
+    /** null while voting is open (counts are hidden until it closes) */
+    voteCount: number | null;
 }
 
 export interface Referendum {
@@ -14,10 +15,22 @@ export interface Referendum {
     title: string;
     description: string;
     createdAt: number;
-    yesCount: number;
-    noCount: number;
-    abstainCount: number;
+    /** Tallies are null while voting is open. */
+    yesCount: number | null;
+    noCount: number | null;
+    abstainCount: number | null;
     myVote?: 'yes' | 'no' | 'abstain';
+}
+
+export interface VotingStatus {
+    hasVoted: boolean;
+    /** position (role title) -> candidate id this member voted for */
+    votedRoles: Record<string, string>;
+    isCandidate: boolean;
+    candidateRole?: string;
+    /** active membership required to vote */
+    eligibleToVote: boolean;
+    electionsOpen: boolean;
 }
 
 export const votingApi = {
@@ -32,7 +45,7 @@ export const votingApi = {
         });
     },
 
-    async getStatus() {
+    async getStatus(): Promise<VotingStatus> {
         return apiFetch('/api/voting/status');
     },
 
