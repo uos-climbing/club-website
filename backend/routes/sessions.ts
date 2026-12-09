@@ -53,10 +53,8 @@ router.get('/', async (req, res) => {
     if (token) {
         try {
             const user: any = jwt.verify(token, SECRET_KEY);
-            isCommittee =
-                user.role === 'committee' ||
-                !!user.committeeRole ||
-                (Array.isArray(user.committeeRoles) && user.committeeRoles.length > 0);
+            // Committee status from the database, not the (up to 24h stale) token claims.
+            isCommittee = typeof user?.id === 'string' && (await holdsCommitteePositionNow(user.id));
         } catch {
             isCommittee = false;
         }
