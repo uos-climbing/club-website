@@ -1,0 +1,31 @@
+name: CodeQL
+
+on:
+    push:
+        branches: ['main', 'dev']
+    pull_request:
+        branches: ['main', 'dev']
+    schedule:
+        - cron: '27 5 * * 1' # weekly, Monday 05:27 UTC
+
+permissions:
+    contents: read
+
+jobs:
+    analyze:
+        name: Analyze (javascript-typescript)
+        runs-on: ubuntu-latest
+        permissions:
+            contents: read
+            security-events: write
+        steps:
+            - uses: actions/checkout@v7
+            - name: Initialize CodeQL
+              uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+              with:
+                  languages: javascript-typescript
+                  queries: security-extended
+            - name: Analyze
+              uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+              with:
+                  category: '/language:javascript-typescript'

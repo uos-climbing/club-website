@@ -58,3 +58,25 @@ export const requireKitSec = async (req: any, res: any, next: any) => {
 
     res.status(403).json({ error: 'Requires Kit & Safety Sec privileges' });
 };
+
+/**
+ * Is this user a committee admin *right now*? Reads the database, not the JWT: a token
+ * stays valid for 24h, so a just-demoted member must not keep powers until it expires.
+ * Narrow test (role = 'committee') matching the checks it replaces.
+ */
+export async function isCommitteeNow(userId: string): Promise<boolean> {
+    const row = await dbGet<{ id: string }>("SELECT id FROM users WHERE id = ? AND role = 'committee'", [userId]).catch(
+        () => undefined
+    );
+    return !!row;
+}
+
+/** Holds any committee position right now (role, legacy committeeRole, or committee_roles row). */
+export async function holdsCommitteePositionNow(userId: string): Promise<boolean> {
+    const row = await dbGet<{ id: string }>(
+        `SELECT id FROM users WHERE id = ? AND (role = 'committee' OR committeeRole IS NOT NULL
+             OR EXISTS (SELECT 1 FROM committee_roles WHERE userId = users.id))`,
+        [userId]
+    ).catch(() => undefined);
+    return !!row;
+}

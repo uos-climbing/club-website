@@ -27,7 +27,9 @@ async function loadSessionsApp(userOverride?: any) {
             req.user = userOverride || { id: 'u1', role: 'member', email: 'member@example.com', committeeRoles: [] };
             next();
         },
-        requireCommittee: (_req: any, _res: any, next: Function) => next()
+        requireCommittee: (_req: any, _res: any, next: Function) => next(),
+        // Committee status is now read from the database; these mocked users never hold a position.
+        holdsCommitteePositionNow: async () => false
     }));
 
     const { default: sessionsRouter } = await import('../../backend/routes/sessions');

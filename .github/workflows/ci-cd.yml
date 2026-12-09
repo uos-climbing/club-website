@@ -75,9 +75,18 @@ jobs:
                   host: ${{ secrets.VPS_IP }}
                   username: ${{ secrets.VPS_USER }}
                   key: ${{ secrets.SSH_PRIVATE_KEY }}
-                  envs: JWT_SECRET,EMAIL_USER,EMAIL_CLIENT_ID,EMAIL_CLIENT_SECRET,EMAIL_REFRESH_TOKEN,RESEND_API_KEY,EMAIL_FROM,COOKIE_SECURE
+                  # App secrets live in a mode-600 env file on the VPS (~/.config/uos/), not in
+                  # this workflow: passing them via `envs:` exported them on the remote command
+                  # line, where any local user could read them from the process list mid-deploy.
                   script: |
-                      cd ~/uos_climbing || git clone https://github.com/uos-climbing/club-website.git ~/uos_climbing
+                      set -euo pipefail
+                      ENV_FILE="$HOME/.config/uos/prod.env"
+                      # Fail before touching the running container if the env file is missing.
+                      if [ ! -f "$ENV_FILE" ]; then
+                        echo "FATAL: $ENV_FILE not found - aborting deploy (running container left untouched)"
+                        exit 1
+                      fi
+                      cd ~/uos_climbing 2>/dev/null || git clone https://github.com/uos-climbing/club-website.git ~/uos_climbing
                       cd ~/uos_climbing
                       git pull origin main
                       # Snapshot the database BEFORE touching anything. If this fails, abort:
@@ -89,6 +98,7 @@ jobs:
                       # Keep an instant-rollback reference to the currently running image.
                       # '|| true' guards a first-ever deploy where no image exists yet.
                       docker tag uos_climbing:latest uos_climbing:last-known-good || true
+                      # set -e: a failed build stops here, with the old container still serving.
                       docker build -t uos_climbing .
                       docker stop uos_climbing || true
                       docker rm uos_climbing || true
@@ -97,24 +107,8 @@ jobs:
                         --log-opt max-size=10m --log-opt max-file=3 \
                         -p 127.0.0.1:3000:3000 \
                         -v ~/data:/data \
-                        -e JWT_SECRET="$JWT_SECRET" \
-                        -e EMAIL_USER="$EMAIL_USER" \
-                        -e EMAIL_CLIENT_ID="$EMAIL_CLIENT_ID" \
-                        -e EMAIL_CLIENT_SECRET="$EMAIL_CLIENT_SECRET" \
-                        -e EMAIL_REFRESH_TOKEN="$EMAIL_REFRESH_TOKEN" \
-                        -e RESEND_API_KEY="$RESEND_API_KEY" \
-                        -e EMAIL_FROM="$EMAIL_FROM" \
-                        -e COOKIE_SECURE="$COOKIE_SECURE" \
+                        --env-file "$ENV_FILE" \
                         uos_climbing
-              env:
-                  JWT_SECRET: ${{ secrets.JWT_SECRET }}
-                  EMAIL_USER: ${{ secrets.EMAIL_USER }}
-                  EMAIL_CLIENT_ID: ${{ secrets.EMAIL_CLIENT_ID }}
-                  EMAIL_CLIENT_SECRET: ${{ secrets.EMAIL_CLIENT_SECRET }}
-                  EMAIL_REFRESH_TOKEN: ${{ secrets.EMAIL_REFRESH_TOKEN }}
-                  RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
-                  EMAIL_FROM: ${{ secrets.EMAIL_FROM }}
-                  COOKIE_SECURE: ${{ secrets.COOKIE_SECURE }}
 
     deploy-beta:
         needs: test
@@ -127,17 +121,30 @@ jobs:
                   host: ${{ secrets.VPS_IP }}
                   username: ${{ secrets.VPS_USER }}
                   key: ${{ secrets.SSH_PRIVATE_KEY }}
-                  envs: JWT_SECRET,EMAIL_USER,EMAIL_CLIENT_ID,EMAIL_CLIENT_SECRET,EMAIL_REFRESH_TOKEN,RESEND_API_KEY,EMAIL_FROM,COOKIE_SECURE,BETA_PASSCODE,BETA_ACCESS_SECRET
+                  # App secrets live in a mode-600 env file on the VPS (~/.config/uos/), not in
+                  # this workflow: passing them via `envs:` exported them on the remote command
+                  # line, where any local user could read them from the process list mid-deploy.
                   script: |
-                      cd ~/uos_climbing_beta || git clone https://github.com/uos-climbing/club-website.git ~/uos_climbing_beta
+                      set -euo pipefail
+                      ENV_FILE="$HOME/.config/uos/beta.env"
+                      # Fail before touching the running container if the env file is missing.
+                      if [ ! -f "$ENV_FILE" ]; then
+                        echo "FATAL: $ENV_FILE not found - aborting deploy (running container left untouched)"
+                        exit 1
+                      fi
+                      cd ~/uos_climbing_beta 2>/dev/null || git clone https://github.com/uos-climbing/club-website.git ~/uos_climbing_beta
                       cd ~/uos_climbing_beta
                       git pull origin dev
-                      # Snapshot the beta database BEFORE touching anything. If this fails, abort.
+                      # Snapshot the database BEFORE touching anything. If this fails, abort:
+                      # never swap containers without a consistent snapshot on disk.
                       if ! bash scripts/backup-db.sh uos_climbing_beta ~/data_beta ~/backups/beta pre-deploy; then
                         echo "FATAL: pre-deploy backup failed - aborting deploy to protect data"
                         exit 1
                       fi
+                      # Keep an instant-rollback reference to the currently running image.
+                      # '|| true' guards a first-ever deploy where no image exists yet.
                       docker tag uos_climbing_beta:latest uos_climbing_beta:last-known-good || true
+                      # set -e: a failed build stops here, with the old container still serving.
                       docker build -t uos_climbing_beta .
                       docker stop uos_climbing_beta || true
                       docker rm uos_climbing_beta || true
@@ -148,25 +155,5 @@ jobs:
                         -v ~/data_beta:/data \
                         -e NODE_ENV=production \
                         -e IS_BETA=true \
-                        -e BETA_PASSCODE="$BETA_PASSCODE" \
-                        -e BETA_ACCESS_SECRET="$BETA_ACCESS_SECRET" \
-                        -e JWT_SECRET="$JWT_SECRET" \
-                        -e EMAIL_USER="$EMAIL_USER" \
-                        -e EMAIL_CLIENT_ID="$EMAIL_CLIENT_ID" \
-                        -e EMAIL_CLIENT_SECRET="$EMAIL_CLIENT_SECRET" \
-                        -e EMAIL_REFRESH_TOKEN="$EMAIL_REFRESH_TOKEN" \
-                        -e RESEND_API_KEY="$RESEND_API_KEY" \
-                        -e EMAIL_FROM="$EMAIL_FROM" \
-                        -e COOKIE_SECURE="$COOKIE_SECURE" \
+                        --env-file "$ENV_FILE" \
                         uos_climbing_beta
-              env:
-                  BETA_PASSCODE: ${{ secrets.BETA_PASSCODE }}
-                  BETA_ACCESS_SECRET: ${{ secrets.BETA_ACCESS_SECRET }}
-                  JWT_SECRET: ${{ secrets.JWT_SECRET }}
-                  EMAIL_USER: ${{ secrets.EMAIL_USER }}
-                  EMAIL_CLIENT_ID: ${{ secrets.EMAIL_CLIENT_ID }}
-                  EMAIL_CLIENT_SECRET: ${{ secrets.EMAIL_CLIENT_SECRET }}
-                  EMAIL_REFRESH_TOKEN: ${{ secrets.EMAIL_REFRESH_TOKEN }}
-                  RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
-                  EMAIL_FROM: ${{ secrets.EMAIL_FROM }}
-                  COOKIE_SECURE: ${{ secrets.COOKIE_SECURE }}

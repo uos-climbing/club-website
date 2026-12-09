@@ -9,6 +9,7 @@ import { authenticateToken } from '../middleware/auth';
 import { sendEmail } from '../services/email';
 import { getAcademicYear, isSheffieldEmail } from './auth.helpers';
 import { getMembershipTypeIdsAsync } from '../services/membership';
+import { escapeHtml } from '../utils/html';
 
 const IS_TEST = process.env.NODE_ENV === 'test';
 const IS_PRODUCTION = process.env.NODE_ENV === 'production';
@@ -42,6 +43,8 @@ const cookieOptions = {
 };
 
 /** Promisified wrapper for the callback-style membership service */
+const MAX_OTP_ATTEMPTS = 5;
+
 function generateOTP(): string {
     return crypto.randomInt(100000, 999999).toString();
 }
@@ -185,7 +188,7 @@ router.post('/register', authLimiter, async (req, res) => {
             normalizedEmail,
             'Verify your USMC email address',
             `Hi ${firstName},\n\nYour verification code is: ${otp}\n\nThis code expires in 15 minutes.\n\nIf you did not register for University of Sheffield Mountaineering & Climbing Club (USMC), please ignore this email.`,
-            `<p>Hi ${firstName},</p><p>Your verification code is:</p><h2 style="letter-spacing:8px;font-size:32px;">${otp}</h2><p>This code expires in 15 minutes.</p><p style="color:#999;font-size:12px;">If you did not register for University of Sheffield Mountaineering &amp; Climbing Club (USMC), please ignore this email.</p>`
+            `<p>Hi ${escapeHtml(firstName)},</p><p>Your verification code is:</p><h2 style="letter-spacing:8px;font-size:32px;">${escapeHtml(otp)}</h2><p>This code expires in 15 minutes.</p><p style="color:#999;font-size:12px;">If you did not register for University of Sheffield Mountaineering &amp; Climbing Club (USMC), please ignore this email.</p>`
         ).catch((e) => console.error('Failed to send verification email:', e));
 
         return res.json({ pendingVerification: true, userId: id });
@@ -256,8 +259,21 @@ router.post('/verify-email', authLimiter, async (req, res) => {
     );
     if (row === 'DB_ERROR') return res.status(500).json({ error: 'Database error' });
     if (!row) return res.status(400).json({ error: 'Invalid or expired code' });
-    if (row.code !== code.trim()) return res.status(400).json({ error: 'Invalid or expired code' });
     if (Date.now() > row.expiresAt) return res.status(400).json({ error: 'Invalid or expired code' });
+    if (row.code !== String(code).trim()) {
+        // Per-account attempt cap: the IP rate limit alone lets a distributed attacker
+        // walk the 6-digit space. After MAX_OTP_ATTEMPTS misses the code is burned and
+        // the user must request a fresh one.
+        const attempts = (Number(row.attempts) || 0) + 1;
+        if (attempts >= MAX_OTP_ATTEMPTS) {
+            await dbRun('DELETE FROM email_verifications WHERE userId = ?', [userId]).catch(() => {});
+        } else {
+            await dbRun('UPDATE email_verifications SET attempts = ? WHERE userId = ?', [attempts, userId]).catch(
+                () => {}
+            );
+        }
+        return res.status(400).json({ error: 'Invalid or expired code' });
+    }
 
     const updated = await dbRun('UPDATE users SET emailVerified = 1 WHERE id = ?', [userId]).catch(() => null);
     if (updated === null) return res.status(500).json({ error: 'Database error' });
@@ -279,7 +295,7 @@ router.post('/verify-email', authLimiter, async (req, res) => {
         user.email,
         'Welcome to USMC!',
         `Hi ${user.firstName},\n\nWelcome to University of Sheffield Mountaineering & Climbing Club (USMC)! Your email has been verified and your registration is complete.`,
-        `<p>Hi ${user.firstName},</p><p>Welcome to University of Sheffield Mountaineering &amp; Climbing Club (USMC)! Your email has been verified and your registration is complete.</p>`
+        `<p>Hi ${escapeHtml(user.firstName)},</p><p>Welcome to University of Sheffield Mountaineering &amp; Climbing Club (USMC)! Your email has been verified and your registration is complete.</p>`
     ).catch((e) => console.error('Failed to send welcome email:', e));
 
     const token = jwt.sign(user, SECRET_KEY, { expiresIn: '24h' });
@@ -329,7 +345,7 @@ router.post('/request-verification', authLimiter, async (req, res) => {
         user.email,
         'Your new USMC verification code',
         `Hi ${user.firstName},\n\nYour new verification code is: ${otp}\n\nThis code expires in 15 minutes.`,
-        `<p>Hi ${user.firstName},</p><p>Your new verification code is:</p><h2 style="letter-spacing:8px;font-size:32px;">${otp}</h2><p>This code expires in 15 minutes.</p>`
+        `<p>Hi ${escapeHtml(user.firstName)},</p><p>Your new verification code is:</p><h2 style="letter-spacing:8px;font-size:32px;">${escapeHtml(otp)}</h2><p>This code expires in 15 minutes.</p>`
     ).catch((e) => console.error('Failed to send verification email:', e));
 
     res.json({ success: true });
@@ -340,7 +356,7 @@ router.post('/request-verification', authLimiter, async (req, res) => {
  * Always returns 200 regardless of whether the email exists (prevents enumeration).
  */
 router.post('/forgot-password', authLimiter, async (req, res) => {
-    const { email } = req.body;
+    const email = (req.body?.email ?? '').toString().trim().toLowerCase();
     if (!email) return res.status(400).json({ error: 'Email is required' });
 
     // Always respond 200 first to prevent email enumeration
@@ -372,7 +388,7 @@ router.post('/forgot-password', authLimiter, async (req, res) => {
             user.email,
             'Reset your USMC password',
             `Hi ${user.firstName},\n\nClick the link below to reset your password (expires in 15 minutes):\n\n${resetLink}\n\nIf you did not request a password reset, please ignore this email.`,
-            `<p>Hi ${user.firstName},</p><p>Click the button below to reset your password. This link expires in <strong>15 minutes</strong>.</p><p style="text-align:center;margin:32px 0;"><a href="${resetLink}" style="background:#fdb913;color:#1a1a2e;padding:14px 28px;border-radius:8px;font-weight:900;text-decoration:none;letter-spacing:1px;font-size:14px;">Reset Password</a></p><p style="color:#999;font-size:12px;">If you did not request a password reset, please ignore this email.</p>`
+            `<p>Hi ${escapeHtml(user.firstName)},</p><p>Click the button below to reset your password. This link expires in <strong>15 minutes</strong>.</p><p style="text-align:center;margin:32px 0;"><a href="${escapeHtml(resetLink)}" style="background:#fdb913;color:#1a1a2e;padding:14px 28px;border-radius:8px;font-weight:900;text-decoration:none;letter-spacing:1px;font-size:14px;">Reset Password</a></p><p style="color:#999;font-size:12px;">If you did not request a password reset, please ignore this email.</p>`
         ).catch((e) => console.error('Failed to send reset email:', e));
     } catch (err) {
         // Silently ignore background failures — enumeration-safe contract means
