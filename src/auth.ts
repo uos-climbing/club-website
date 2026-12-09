@@ -27,6 +27,8 @@ export interface User {
     membershipStatus: 'active' | 'pending' | 'rejected';
     membershipYear?: string;
     calendarToken?: string;
+    /** membership-card QR / public verify token (separate from calendarToken) */
+    verifyToken?: string;
     instagram?: string;
     faveCrag?: string;
     bio?: string;

@@ -107,12 +107,13 @@ router.post('/register', authLimiter, async (req, res) => {
         }
 
         const calendarToken = crypto.randomUUID();
+        const verifyToken = crypto.randomUUID();
         // In test env, mark as verified immediately
         const emailVerified = IS_TEST || isRootAdminTestBypass ? 1 : 0;
 
         try {
             await dbRun(
-                'INSERT INTO users (id, firstName, lastName, name, email, passwordHash, registrationNumber, role, membershipStatus, membershipYear, calendarToken, emailVerified) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                'INSERT INTO users (id, firstName, lastName, name, email, passwordHash, registrationNumber, role, membershipStatus, membershipYear, calendarToken, verifyToken, emailVerified) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
                 [
                     id,
                     firstName,
@@ -125,6 +126,7 @@ router.post('/register', authLimiter, async (req, res) => {
                     membershipStatus,
                     membershipYear,
                     calendarToken,
+                    verifyToken,
                     emailVerified
                 ]
             );
@@ -158,7 +160,8 @@ router.post('/register', authLimiter, async (req, res) => {
             committeeRole: null,
             membershipStatus,
             membershipYear,
-            calendarToken
+            calendarToken,
+            verifyToken
         };
 
         if (IS_TEST || isRootAdminTestBypass) {
@@ -282,7 +285,7 @@ router.post('/verify-email', authLimiter, async (req, res) => {
 
     // Fetch the full user to sign the JWT
     const user = await dbGet<any>(
-        'SELECT id, firstName, lastName, email, registrationNumber, role, committeeRole, membershipStatus, membershipYear, calendarToken FROM users WHERE id = ?',
+        'SELECT id, firstName, lastName, email, registrationNumber, role, committeeRole, membershipStatus, membershipYear, calendarToken, verifyToken FROM users WHERE id = ?',
         [userId]
     ).catch((err) => {
         console.error('verify-email user fetch failed:', err);
@@ -443,7 +446,7 @@ router.post('/logout', (req, res) => {
 
 router.get('/me', authenticateToken, async (req: any, res) => {
     const user = await dbGet<any>(
-        'SELECT id, firstName, lastName, name, email, registrationNumber, role, committeeRole, membershipStatus, membershipYear, emergencyContactName, emergencyContactMobile, pronouns, dietaryRequirements, calendarToken, instagram, faveCrag, bio, profilePhoto FROM users WHERE id = ?',
+        'SELECT id, firstName, lastName, name, email, registrationNumber, role, committeeRole, membershipStatus, membershipYear, emergencyContactName, emergencyContactMobile, pronouns, dietaryRequirements, calendarToken, verifyToken, instagram, faveCrag, bio, profilePhoto FROM users WHERE id = ?',
         [req.user.id]
     );
     if (!user) return res.status(404).json({ error: 'User not found' });
