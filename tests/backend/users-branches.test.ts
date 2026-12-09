@@ -70,8 +70,12 @@ describe('Users Route Branches', () => {
     });
 
     it('returns 500 when committee delete target lookup fails', async () => {
+        // First db.get is the requester's committee-status check (read from the database,
+        // not the JWT); let it through, then fail the target-user lookup.
+        const realGet = db.get.bind(db);
         const spy = vi
             .spyOn(db, 'get')
+            .mockImplementationOnce(((sql: string, params: any[], cb: any) => realGet(sql, params, cb)) as any)
             .mockImplementationOnce((_sql: string, _params: any[], cb: any) => cb(new Error('DB Error'), null));
 
         const res = await request(app).delete(`/api/users/${userId}`).set('Authorization', `Bearer ${rootToken}`);

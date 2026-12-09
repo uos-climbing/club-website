@@ -1,5 +1,6 @@
 import { dbAll, dbRun } from '../utils/db';
 import { sendEmail } from './email';
+import { escapeHtml } from '../utils/html';
 
 const BASE_URL = (process.env.APP_URL || '').trim().replace(/\/+$/, '') || 'http://localhost:5173';
 
@@ -27,7 +28,7 @@ export async function sendBookingConfirmation(
         email,
         `Booking confirmed: ${session.title}`,
         `Hi ${firstName},\n\nYour place is booked.\n\nSession: ${session.title} (${session.type})\nWhen: ${when}${where}\n\nManage your bookings: ${BASE_URL}/schedule`,
-        `<p>Hi ${firstName},</p><p>Your place is <strong>booked</strong>.</p><p><strong>${session.title}</strong> (${session.type})<br>When: ${when}${session.location ? `<br>Where: ${session.location}` : ''}</p><p style="color:#999;font-size:12px;">Manage bookings on the club schedule page.</p>`
+        `<p>Hi ${escapeHtml(firstName)},</p><p>Your place is <strong>booked</strong>.</p><p><strong>${escapeHtml(session.title)}</strong> (${escapeHtml(session.type)})<br>When: ${escapeHtml(when)}${session.location ? `<br>Where: ${escapeHtml(session.location)}` : ''}</p><p style="color:#999;font-size:12px;">Manage bookings on the club schedule page.</p>`
     ).catch((e) => console.error('Failed to send booking confirmation:', e));
 }
 
@@ -40,7 +41,7 @@ export async function sendCancellationConfirmation(
         email,
         `Booking cancelled: ${session.title}`,
         `Hi ${firstName},\n\nYour booking for "${session.title}" has been cancelled and your place released.`,
-        `<p>Hi ${firstName},</p><p>Your booking for <strong>${session.title}</strong> has been cancelled and your place released.</p>`
+        `<p>Hi ${escapeHtml(firstName)},</p><p>Your booking for <strong>${escapeHtml(session.title)}</strong> has been cancelled and your place released.</p>`
     ).catch((e) => console.error('Failed to send cancellation confirmation:', e));
 }
 
@@ -89,7 +90,7 @@ export async function processBookingReminders(windowHours = 24, now = Date.now()
                 row.email,
                 `Reminder: ${row.title}`,
                 `Hi ${row.firstName ?? 'there'},\n\nReminder that you're booked for:\n${row.title} (${row.type})\nWhen: ${formatSessionDate(row.date)}${row.location ? `\nLocation: ${row.location}` : ''}\n\nIf you can no longer make it, please cancel on the schedule page so someone else can take the spot.`,
-                `<p>Hi ${row.firstName ?? 'there'},</p><p>You're booked for <strong>${row.title}</strong> (${row.type}).<br>When: ${formatSessionDate(row.date)}${row.location ? `<br>Where: ${row.location}` : ''}</p><p style="color:#999;font-size:12px;">If you can't make it, cancel on the schedule page so someone else can take the spot.</p>`
+                `<p>Hi ${escapeHtml(row.firstName ?? 'there')},</p><p>You're booked for <strong>${escapeHtml(row.title)}</strong> (${escapeHtml(row.type)}).<br>When: ${escapeHtml(formatSessionDate(row.date))}${row.location ? `<br>Where: ${escapeHtml(row.location)}` : ''}</p><p style="color:#999;font-size:12px;">If you can't make it, cancel on the schedule page so someone else can take the spot.</p>`
             );
             sent++;
         } catch (err) {

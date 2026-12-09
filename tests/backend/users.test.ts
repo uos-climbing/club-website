@@ -303,7 +303,7 @@ describe('Users API', () => {
             const res = await request(app)
                 .put(`/api/users/${id}`)
                 .set('Authorization', `Bearer ${token}`)
-                .send({ name: 'A' });
+                .send({ firstName: 'A' });
             expect(res.status).toBe(500);
             spy.mockRestore();
         });

@@ -4,9 +4,9 @@ import os from 'os';
 import crypto from 'crypto';
 
 export const imageFileFilter = (req: any, file: Express.Multer.File, cb: multer.FileFilterCallback) => {
-    const filetypes = /jpeg|jpg|png|webp|heic|heif/;
-    const mimetype = filetypes.test(file.mimetype);
-    const extname = filetypes.test(path.extname(file.originalname).toLowerCase());
+    // Anchored: the old unanchored /jpeg|jpg|.../ accepted e.g. "text/html; x=jpeg" or ".svgjpg".
+    const mimetype = /^image\/(jpeg|png|webp|heic|heif)$/.test((file.mimetype || '').toLowerCase());
+    const extname = /^\.(jpe?g|png|webp|heic|heif)$/.test(path.extname(file.originalname).toLowerCase());
 
     if (mimetype && extname) {
         return cb(null, true);

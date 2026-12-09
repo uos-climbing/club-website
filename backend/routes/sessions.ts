@@ -3,7 +3,7 @@ import express from 'express';
 import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
 import { dbAll, dbGet, dbRun, inTransaction, StagedError } from '../utils/db';
-import { authenticateToken, requireCommittee } from '../middleware/auth';
+import { authenticateToken, requireCommittee, holdsCommitteePositionNow } from '../middleware/auth';
 import { SECRET_KEY } from '../config';
 import { getDefaultMembershipTypeAsync, getMembershipLabel } from '../services/membership';
 import { sendBookingConfirmation, sendCancellationConfirmation } from '../services/bookings';
@@ -256,12 +256,9 @@ router.post('/:id/book', authenticateToken, async (req: any, res) => {
 
     if (session.bookedSlots >= session.capacity) return res.status(400).json({ error: 'Session is full' });
 
-    const isCommittee =
-        req.user.role === 'committee' ||
-        !!req.user.committeeRole ||
-        (Array.isArray(req.user.committeeRoles) && req.user.committeeRoles.length > 0);
     const registrationIsCommitteeOnly = (session.registrationVisibility || 'all') === 'committee_only';
-    if (registrationIsCommitteeOnly && !isCommittee) {
+    // Committee status from the database (a JWT can be up to 24h stale), looked up only when needed.
+    if (registrationIsCommitteeOnly && !(await holdsCommitteePositionNow(userId))) {
         return res.status(403).json({ error: 'Registration for this session is for committee members only.' });
     }
 
