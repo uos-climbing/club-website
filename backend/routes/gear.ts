@@ -3,6 +3,7 @@ import { dbAll, dbGet, dbRun, inTransaction, StagedError } from '../utils/db';
 import { authenticateToken, requireKitSec } from '../middleware/auth';
 import { sendEmail } from '../services/email';
 import crypto from 'crypto';
+import { escapeHtml } from '../utils/html';
 
 const router = express.Router();
 
@@ -146,7 +147,7 @@ router.post('/requests/:request_id/approve', authenticateToken, requireKitSec, a
                 request.email,
                 'Gear Request Approved',
                 `Hi ${request.name || 'User'},\n\nYour gear request has been approved. Please collect it from the Kit Sec.`,
-                `<p>Hi ${request.name || 'User'},</p><p>Your gear request has been approved. Please collect it from the Kit Sec.</p>`
+                `<p>Hi ${escapeHtml(request.name || 'User')},</p><p>Your gear request has been approved. Please collect it from the Kit Sec.</p>`
             ).catch((e: any) => console.error('Failed to send approval email:', e));
         }
 
@@ -181,7 +182,7 @@ router.post('/requests/:request_id/reject', authenticateToken, requireKitSec, as
             request.email,
             'Gear Request Rejected',
             `Hi ${request.name || 'User'},\n\nUnfortunately, your gear request has been rejected.`,
-            `<p>Hi ${request.name || 'User'},</p><p>Unfortunately, your gear request has been rejected.</p>`
+            `<p>Hi ${escapeHtml(request.name || 'User')},</p><p>Unfortunately, your gear request has been rejected.</p>`
         ).catch((e: any) => console.error('Failed to send rejection email:', e));
     }
 

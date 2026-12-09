@@ -1,7 +1,7 @@
 import { standardDbResponse } from '../utils/response';
 import express from 'express';
 import { db } from '../db';
-import { authenticateToken, requireCommittee } from '../middleware/auth';
+import { authenticateToken, requireCommittee, isCommitteeNow } from '../middleware/auth';
 
 const router = express.Router();
 
@@ -26,8 +26,8 @@ router.get('/', (req, res) => {
 });
 
 /** PUT /api/committee/me - Update current member's profile */
-router.put('/me', authenticateToken, (req: any, res) => {
-    if (req.user.role !== 'committee') {
+router.put('/me', authenticateToken, async (req: any, res) => {
+    if (!(await isCommitteeNow(req.user.id))) {
         return res.status(403).json({ error: 'Only committee members can edit their committee profile' });
     }
 
@@ -92,7 +92,7 @@ router.get('/export/members', authenticateToken, requireCommittee, (req: any, re
         const csvContent = convertToCSV(rows || [], headers);
 
         // Set appropriate headers for CSV download
-        const filename = `members-${membershipType}-${new Date().toISOString().split('T')[0]}.csv`;
+        const filename = `members-${membershipType.replace(/[^A-Za-z0-9_-]/g, '_')}-${new Date().toISOString().split('T')[0]}.csv`;
         res.setHeader('Content-Type', 'text/csv');
         res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
         res.send(csvContent);
@@ -104,9 +104,20 @@ function escapeCSV(value: any): string {
     if (value === null || value === undefined) {
         return '';
     }
-    const stringValue = String(value);
+    let stringValue = String(value);
+    // Neutralise spreadsheet formulas (CSV/formula injection): member-controlled fields
+    // such as names or dietary requirements starting with = + - @ (or tab/CR) would
+    // otherwise execute when the committee opens the export in Excel/Sheets.
+    if (/^[=+\-@\t\r]/.test(stringValue)) {
+        stringValue = "'" + stringValue;
+    }
     // Escape quotes and wrap in quotes if necessary
-    if (stringValue.includes(',') || stringValue.includes('"') || stringValue.includes('\n')) {
+    if (
+        stringValue.includes(',') ||
+        stringValue.includes('"') ||
+        stringValue.includes('\n') ||
+        stringValue.includes('\r')
+    ) {
         return `"${stringValue.replace(/"/g, '""')}"`;
     }
     return stringValue;

@@ -100,6 +100,7 @@ function initializeDatabase() {
             expiresAt INTEGER NOT NULL,
             PRIMARY KEY (userId)
         )`);
+        db.run('ALTER TABLE email_verifications ADD COLUMN attempts INTEGER DEFAULT 0', (err) => {});
 
         // Pre-approved membership imports (keyed by registration number)
         db.run(`CREATE TABLE IF NOT EXISTS preapproved_members (
@@ -390,88 +391,95 @@ function initializeDatabase() {
         db.run('ALTER TABLE gallery ADD COLUMN galleryLandscapeZoom REAL DEFAULT 1', (err) => {});
 
         // Create root admin if not exists
-        db.get('SELECT id, membershipYear FROM users WHERE email = ?', [ROOT_ADMIN_EMAIL], async (err, row: any) => {
-            if (!row) {
-                // First boot for this database.
-                // Production/beta must never start with a publicly-known credential, so generate a
-                // one-off random password and print it exactly once (visible in container logs).
-                // Rotate immediately after first login. Dev/test: stable DEV_ROOT_PASSWORD keeps
-                // local logins and the backend test suite predictable.
-                const isFirstBootInProd = process.env.NODE_ENV === 'production';
-                const initialRootPassword = isFirstBootInProd
-                    ? crypto.randomBytes(18).toString('base64url')
-                    : DEV_ROOT_PASSWORD;
-                const rootHash = await bcrypt.hash(initialRootPassword, 12);
-                const currentYear = new Date().getFullYear();
-                const currentMonth = new Date().getMonth();
-                const membershipYear =
-                    currentMonth < 8 ? `${currentYear - 1}/${currentYear}` : `${currentYear}/${currentYear + 1}`;
+        // Match by the fixed id as well as the email: the root account's email can be changed
+        // after first boot, and an email-only lookup then re-ran the first-boot INSERT on every
+        // start (failing on the duplicate id, but still logging "Root admin created.").
+        db.get(
+            "SELECT id, membershipYear FROM users WHERE id = 'user_root' OR email = ? ORDER BY id = 'user_root' DESC LIMIT 1",
+            [ROOT_ADMIN_EMAIL],
+            async (err, row: any) => {
+                if (!row) {
+                    // First boot for this database.
+                    // Production/beta must never start with a publicly-known credential, so generate a
+                    // one-off random password and print it exactly once (visible in container logs).
+                    // Rotate immediately after first login. Dev/test: stable DEV_ROOT_PASSWORD keeps
+                    // local logins and the backend test suite predictable.
+                    const isFirstBootInProd = process.env.NODE_ENV === 'production';
+                    const initialRootPassword = isFirstBootInProd
+                        ? crypto.randomBytes(18).toString('base64url')
+                        : DEV_ROOT_PASSWORD;
+                    const rootHash = await bcrypt.hash(initialRootPassword, 12);
+                    const currentYear = new Date().getFullYear();
+                    const currentMonth = new Date().getMonth();
+                    const membershipYear =
+                        currentMonth < 8 ? `${currentYear - 1}/${currentYear}` : `${currentYear}/${currentYear + 1}`;
 
-                db.run(
-                    'INSERT INTO users (id, firstName, lastName, name, email, passwordHash, role, membershipStatus, membershipYear, calendarToken, emailVerified) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-                    [
-                        'user_root',
-                        'Root',
-                        'Admin',
-                        'Root Admin',
-                        ROOT_ADMIN_EMAIL,
-                        rootHash,
-                        'committee',
-                        'active',
-                        membershipYear,
-                        crypto.randomUUID(),
-                        1
-                    ],
-                    () => {
-                        // Insert the active basic membership row for the root admin
-                        db.run(
-                            'INSERT OR IGNORE INTO user_memberships (id, userId, membershipType, status, membershipYear) VALUES (?, ?, ?, ?, ?)',
-                            ['umem_root', 'user_root', 'basic', 'active', membershipYear]
-                        );
-                    }
-                );
-                console.log('Root admin created.');
-                if (isFirstBootInProd) {
-                    console.log(
-                        `=== ROOT ADMIN FIRST-TIME PASSWORD for ${ROOT_ADMIN_EMAIL} (rotate immediately): ${initialRootPassword} ===`
-                    );
-                }
-            } else {
-                // Ensure existing root admin is always marked as active + verified
-                db.run('UPDATE users SET emailVerified = 1, membershipStatus = ? WHERE email = ?', [
-                    'active',
-                    ROOT_ADMIN_EMAIL
-                ]);
-                // In non-production, keep local root credentials stable for troubleshooting/dev access
-                if (process.env.NODE_ENV !== 'production') {
-                    const rootHash = await bcrypt.hash(DEV_ROOT_PASSWORD, 12);
                     db.run(
-                        'UPDATE users SET passwordHash = ?, role = ?, firstName = ?, lastName = ?, name = ? WHERE email = ?',
-                        [rootHash, 'committee', 'Root', 'Admin', 'Root Admin', ROOT_ADMIN_EMAIL]
-                    );
-                }
-                // Upgrade any existing basic memberships to active (avoids pending+active duplicates)
-                db.run(
-                    'UPDATE user_memberships SET status = ? WHERE userId = ? AND membershipType = ?',
-                    ['active', 'user_root', 'basic'],
-                    function (this: any) {
-                        // If no rows were updated, insert a fresh active row
-                        if (this.changes === 0) {
-                            const currentYear = new Date().getFullYear();
-                            const currentMonth = new Date().getMonth();
-                            const membershipYear =
-                                currentMonth < 8
-                                    ? `${currentYear - 1}/${currentYear}`
-                                    : `${currentYear}/${currentYear + 1}`;
+                        'INSERT INTO users (id, firstName, lastName, name, email, passwordHash, role, membershipStatus, membershipYear, calendarToken, emailVerified) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                        [
+                            'user_root',
+                            'Root',
+                            'Admin',
+                            'Root Admin',
+                            ROOT_ADMIN_EMAIL,
+                            rootHash,
+                            'committee',
+                            'active',
+                            membershipYear,
+                            crypto.randomUUID(),
+                            1
+                        ],
+                        () => {
+                            // Insert the active basic membership row for the root admin
                             db.run(
                                 'INSERT OR IGNORE INTO user_memberships (id, userId, membershipType, status, membershipYear) VALUES (?, ?, ?, ?, ?)',
-                                ['umem_root', 'user_root', 'basic', 'active', row.membershipYear || membershipYear]
+                                ['umem_root', 'user_root', 'basic', 'active', membershipYear]
                             );
                         }
+                    );
+                    console.log('Root admin created.');
+                    if (isFirstBootInProd) {
+                        console.log(
+                            `=== ROOT ADMIN FIRST-TIME PASSWORD for ${ROOT_ADMIN_EMAIL} (rotate immediately): ${initialRootPassword} ===`
+                        );
                     }
-                );
+                } else {
+                    // Ensure existing root admin is always marked as active + verified
+                    db.run('UPDATE users SET emailVerified = 1, membershipStatus = ? WHERE email = ?', [
+                        'active',
+                        ROOT_ADMIN_EMAIL
+                    ]);
+                    // In non-production, keep local root credentials stable for troubleshooting/dev access
+                    if (process.env.NODE_ENV !== 'production') {
+                        const rootHash = await bcrypt.hash(DEV_ROOT_PASSWORD, 12);
+                        db.run(
+                            'UPDATE users SET passwordHash = ?, role = ?, firstName = ?, lastName = ?, name = ? WHERE email = ?',
+                            [rootHash, 'committee', 'Root', 'Admin', 'Root Admin', ROOT_ADMIN_EMAIL]
+                        );
+                    }
+                    // Upgrade any existing basic memberships to active (avoids pending+active duplicates)
+                    db.run(
+                        'UPDATE user_memberships SET status = ? WHERE userId = ? AND membershipType = ?',
+                        ['active', 'user_root', 'basic'],
+                        function (this: any) {
+                            // If no rows were updated, insert a fresh active row
+                            if (this.changes === 0) {
+                                const currentYear = new Date().getFullYear();
+                                const currentMonth = new Date().getMonth();
+                                const membershipYear =
+                                    currentMonth < 8
+                                        ? `${currentYear - 1}/${currentYear}`
+                                        : `${currentYear}/${currentYear + 1}`;
+                                db.run(
+                                    'INSERT OR IGNORE INTO user_memberships (id, userId, membershipType, status, membershipYear) VALUES (?, ?, ?, ?, ?)',
+                                    ['umem_root', 'user_root', 'basic', 'active', row.membershipYear || membershipYear]
+                                );
+                            }
+                        }
+                    );
+                }
             }
-        });
+        );
 
         // Available Committee Roles Table
         db.run(`CREATE TABLE IF NOT EXISTS available_roles (

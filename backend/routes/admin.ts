@@ -6,6 +6,7 @@ import { ROOT_ADMIN_EMAIL, isRootAdmin, parseSuRoster } from './admin.helpers';
 import { logAudit } from '../services/audit';
 import { getDefaultMembershipTypeAsync, getMembershipLabel } from '../services/membership';
 import { dbAll, dbGet, dbRun } from '../utils/db';
+import { escapeHtml } from '../utils/html';
 
 const router = express.Router();
 
@@ -188,8 +189,8 @@ async function notifyMembershipDecision(userId: string, approved: boolean): Prom
         ? `Hi ${displayName},\n\nYour membership for University of Sheffield Mountaineering & Climbing Club (USMC) has been approved.`
         : `Hi ${displayName},\n\nUnfortunately, your membership for University of Sheffield Mountaineering & Climbing Club (USMC) has been rejected.`;
     const html = approved
-        ? `<p>Hi ${displayName},</p><p>Your membership for University of Sheffield Mountaineering &amp; Climbing Club (USMC) has been approved.</p>`
-        : `<p>Hi ${displayName},</p><p>Unfortunately, your membership for University of Sheffield Mountaineering &amp; Climbing Club (USMC) has been rejected.</p>`;
+        ? `<p>Hi ${escapeHtml(displayName)},</p><p>Your membership for University of Sheffield Mountaineering &amp; Climbing Club (USMC) has been approved.</p>`
+        : `<p>Hi ${escapeHtml(displayName)},</p><p>Unfortunately, your membership for University of Sheffield Mountaineering &amp; Climbing Club (USMC) has been rejected.</p>`;
     await sendEmail(user.email, subject, text, html).catch((e: any) =>
         console.error(`Failed to send ${subject.toLowerCase()} email:`, e)
     );
@@ -387,7 +388,7 @@ router.post('/memberships/:id/approve', authenticateToken, requireCommittee, asy
                 user.email,
                 'Membership Type Approved',
                 `Hi ${displayName},\n\nYour ${typeLabel} membership for ${row.membershipYear} has been approved.`,
-                `<p>Hi ${displayName},</p><p>Your <strong>${typeLabel}</strong> membership for ${row.membershipYear} has been approved.</p>`
+                `<p>Hi ${escapeHtml(displayName)},</p><p>Your <strong>${escapeHtml(typeLabel)}</strong> membership for ${escapeHtml(row.membershipYear)} has been approved.</p>`
             ).catch((e: any) => console.error('Failed to send membership approval email:', e));
         }
     })();
@@ -431,7 +432,7 @@ router.post('/memberships/:id/reject', authenticateToken, requireCommittee, asyn
                 user.email,
                 'Membership Type Request Rejected',
                 `Hi ${displayName},\n\nYour request for ${typeLabel} membership for ${row.membershipYear} has been rejected.`,
-                `<p>Hi ${displayName},</p><p>Your request for <strong>${typeLabel}</strong> membership for ${row.membershipYear} has been rejected.</p>`
+                `<p>Hi ${escapeHtml(displayName)},</p><p>Your request for <strong>${escapeHtml(typeLabel)}</strong> membership for ${escapeHtml(row.membershipYear)} has been rejected.</p>`
             ).catch((e: any) => console.error('Failed to send membership rejection email:', e));
         }
     })();

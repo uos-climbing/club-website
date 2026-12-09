@@ -1,7 +1,7 @@
 import { standardDbResponse } from '../utils/response';
 import express from 'express';
 import bcrypt from 'bcrypt';
-import { authenticateToken } from '../middleware/auth';
+import { authenticateToken, isCommitteeNow } from '../middleware/auth';
 import crypto from 'crypto';
 import multer from 'multer';
 import path from 'path';
@@ -124,7 +124,7 @@ router.post('/me/memberships', authenticateToken, async (req: any, res) => {
 
     const id = 'umem_' + crypto.randomUUID();
     // Committee members get auto-approved memberships
-    const status = req.user.role === 'committee' ? 'active' : 'pending';
+    const status = (await isCommitteeNow(req.user.id)) ? 'active' : 'pending';
 
     // Try to insert; if a row already exists for (userId, membershipType, membershipYear), upgrade its status
     const inserted = await dbRun(
@@ -156,7 +156,7 @@ router.post('/me/membership-renewal', authenticateToken, async (req: any, res) =
     if (!membershipYear) return res.status(400).json({ error: 'Missing membership year' });
 
     // Committee members stay active; regular members go to pending
-    const newStatus = req.user.role === 'committee' ? 'active' : 'pending';
+    const newStatus = (await isCommitteeNow(req.user.id)) ? 'active' : 'pending';
 
     let membershipTypeIds: string[];
     try {
@@ -231,26 +231,56 @@ router.post('/me/request-membership', authenticateToken, async (req: any, res) =
     res.json({ success: true, membershipStatus: 'pending', membershipYear });
 });
 
+const PROFILE_FIELDS = [
+    'firstName',
+    'lastName',
+    'emergencyContactName',
+    'emergencyContactMobile',
+    'pronouns',
+    'dietaryRequirements'
+] as const;
+const PROFILE_FIELD_MAX_LENGTH = 500;
+
 router.put('/:id', authenticateToken, async (req: any, res) => {
-    if (req.user.id !== req.params.id && req.user.role !== 'committee') {
+    if (req.user.id !== req.params.id && !(await isCommitteeNow(req.user.id))) {
         return res.status(403).json({ error: 'Unauthorized to update this user' });
     }
 
-    const { firstName, lastName, emergencyContactName, emergencyContactMobile, pronouns, dietaryRequirements } =
-        req.body;
-    await dbRun(
-        'UPDATE users SET firstName = ?, lastName = ?, name = ?, emergencyContactName = ?, emergencyContactMobile = ?, pronouns = ?, dietaryRequirements = ? WHERE id = ?',
-        [
-            firstName,
-            lastName,
-            `${firstName} ${lastName}`.trim(),
-            emergencyContactName,
-            emergencyContactMobile,
-            pronouns,
-            dietaryRequirements,
-            req.params.id
-        ]
-    ).then(
+    // Partial update: only fields present in the body change. (Previously every
+    // omitted field was overwritten with NULL.) Members can still clear a field by
+    // sending an empty string.
+    const updates: string[] = [];
+    const params: unknown[] = [];
+    for (const field of PROFILE_FIELDS) {
+        const value = req.body?.[field];
+        if (value === undefined) continue;
+        if (value !== null && typeof value !== 'string') {
+            return res.status(400).json({ error: `Invalid ${field}` });
+        }
+        if (typeof value === 'string' && value.length > PROFILE_FIELD_MAX_LENGTH) {
+            return res.status(400).json({ error: `${field} is too long` });
+        }
+        updates.push(`${field} = ?`);
+        params.push(value);
+    }
+    if (updates.length === 0) return res.status(400).json({ error: 'Nothing to update' });
+
+    // Keep the denormalised display name in step with first/last name.
+    if (req.body?.firstName !== undefined || req.body?.lastName !== undefined) {
+        const current = await dbGet<{ firstName: string | null; lastName: string | null }>(
+            'SELECT firstName, lastName FROM users WHERE id = ?',
+            [req.params.id]
+        ).catch(() => undefined);
+        if (!current) return res.status(404).json({ error: 'User not found' });
+        const firstName = req.body.firstName ?? current.firstName ?? '';
+        const lastName = req.body.lastName ?? current.lastName ?? '';
+        updates.push('name = ?');
+        params.push(`${firstName} ${lastName}`.trim());
+    }
+
+    params.push(req.params.id);
+    // Column names come from the fixed PROFILE_FIELDS list above, never from the request.
+    await dbRun(`UPDATE users SET ${updates.join(', ')} WHERE id = ?`, params).then(
         () => res.json({ success: true }),
         () => res.status(500).json({ error: 'Database error' })
     );
@@ -280,7 +310,7 @@ router.put('/me/password', authenticateToken, async (req: any, res) => {
 router.delete('/:id', authenticateToken, async (req: any, res) => {
     const targetUserId = req.params.id;
     const isSelf = req.user.id.toString() === targetUserId.toString();
-    const isCommittee = req.user.role === 'committee';
+    const isCommittee = isSelf ? false : await isCommitteeNow(req.user.id);
 
     if (!isSelf && !isCommittee) {
         return res.status(403).json({ error: 'Unauthorized to delete this user' });

@@ -76,12 +76,17 @@ app.use(
             reportOnly: process.env.CSP_ENFORCE !== 'true',
             directives: {
                 defaultSrc: ["'self'"],
-                scriptSrc: ["'self'"],
+                scriptSrc: ["'self'", 'https://static.cloudflareinsights.com'], // Cloudflare Web Analytics beacon (injected at the edge)
                 scriptSrcAttr: ["'none'"], // no inline event handlers anywhere in the templates
                 styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
                 fontSrc: ["'self'", 'https://fonts.gstatic.com', 'data:'],
                 imgSrc: ["'self'", 'data:', 'blob:'], // blob: for photo-crop previews
-                connectSrc: ["'self'", 'https://fonts.googleapis.com', 'https://fonts.gstatic.com'], // fonts.googleapis/gstatic: social-post export embeds Outfit font files
+                connectSrc: [
+                    "'self'",
+                    'https://fonts.googleapis.com',
+                    'https://fonts.gstatic.com',
+                    'https://cloudflareinsights.com'
+                ], // fonts.googleapis/gstatic: social-post export embeds Outfit font files
                 objectSrc: ["'none'"],
                 baseUri: ["'self'"],
                 formAction: ["'self'"],
@@ -168,7 +173,10 @@ app.post(
 // default filter skips already-compressed media like PNG/WebP.
 app.use(compression());
 
-// Serve profile photos. Upload filenames are unique-per-upload (gallery-/profile-
+// Beta Gate Middleware
+app.use(betaGate);
+
+// Serve profile photos (after the beta gate, so beta uploads aren't public). Upload filenames are unique-per-upload (gallery-/profile-
 // prefixes + timestamp + random suffix — see gallery.ts/users.ts), so objects are
 // effectively immutable: 30d client/edge cache with must-revalidate is safe. The
 // header stays production-only so local dev keeps default no-cache behaviour.
@@ -182,9 +190,6 @@ app.use(
         }
     })
 );
-
-// Beta Gate Middleware
-app.use(betaGate);
 
 // Beta Auth Route
 app.post('/api/beta-auth', (req, res) => {
