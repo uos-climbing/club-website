@@ -57,7 +57,7 @@ export function renderMembershipCard(user: User, displayName: string, currentYea
 
     const qrContainer = document.getElementById('card-qr-container');
     if (qrContainer) {
-        const verifyUrl = `${window.location.origin}/verify/${user.calendarToken || user.id}`;
+        const verifyUrl = `${window.location.origin}/verify/${user.verifyToken ?? ''}`;
 
         QRCode.toString(
             verifyUrl,

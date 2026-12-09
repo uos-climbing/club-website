@@ -47,6 +47,13 @@ describe('Voting API', () => {
         const cookies = userRes.headers['set-cookie'];
         const cookieArray = Array.isArray(cookies) ? cookies : cookies ? [cookies] : [];
         const tokenCookie = cookieArray.find((c: string) => c.startsWith('uscc_token='));
+        // Voting requires an active membership; test voters are approved members.
+        const newId = userRes.body.user?.id || userRes.body.id || '';
+        await new Promise<void>((resolve, reject) =>
+            db.run("UPDATE users SET membershipStatus = 'active' WHERE id = ?", [newId], (err) =>
+                err ? reject(err) : resolve()
+            )
+        );
         return {
             token: tokenCookie ? tokenCookie.split(';')[0].split('=')[1] : userRes.body.token || '',
             id: userRes.body.user?.id || userRes.body.id || '',
@@ -190,7 +197,7 @@ describe('Voting API', () => {
             .send({ candidateId: candidate.id });
 
         expect(res.status).toBe(400);
-        expect(res.body).toHaveProperty('error', 'You have already voted');
+        expect(res.body).toHaveProperty('error', 'You have already voted for this position');
     });
 
     it('should allow withdrawal of candidacy', async () => {
@@ -252,7 +259,8 @@ describe('Voting API', () => {
         expect(res.status).toBe(200);
         expect(res.body.length).toBeGreaterThanOrEqual(1);
         expect(res.body[0]).toHaveProperty('id', referendumId);
-        expect(res.body[0]).toHaveProperty('yesCount', 0);
+        // Tally is a number once voting closes, null (hidden) while it is open.
+        expect(res.body[0]).toHaveProperty('yesCount');
     });
 
     it('should allow users to vote on an active referendum', async () => {
@@ -279,7 +287,8 @@ describe('Voting API', () => {
         const getRes = await request(app).get('/api/voting/referendums').set('Authorization', `Bearer ${token}`);
 
         const ref = getRes.body.find((r: any) => r.id === referendumId);
-        expect(ref.yesCount).toBe(1);
+        // Voting is still open, so the tally is hidden; the member's own vote is shown.
+        expect(ref.yesCount).toBeNull();
         expect(ref.myVote).toBe('yes');
     });
 

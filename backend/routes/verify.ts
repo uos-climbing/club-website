@@ -6,14 +6,14 @@ const router = express.Router();
 /**
  * GET /api/verify/:token
  * Public route to verify a member's status by opaque verification token.
- * The token maps to users.calendarToken to avoid predictable ID enumeration.
+ * The token maps to users.verifyToken (random, and separate from the private calendarToken).
  */
 router.get('/:token', (req, res) => {
     const verificationToken = req.params.token;
     const tokenQuery = `
         SELECT firstName, lastName, membershipStatus, membershipYear, profilePhoto
         FROM users
-        WHERE calendarToken = ?
+        WHERE verifyToken = ?
     `;
 
     db.get(tokenQuery, [verificationToken], (err, tokenUser: any) => {

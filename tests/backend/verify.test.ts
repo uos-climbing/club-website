@@ -5,7 +5,8 @@ import { db } from '../../backend/db';
 
 describe('Verification API', () => {
     let testUser: any;
-    const CALENDAR_TOKEN = 'test-token-123';
+    const VERIFY_TOKEN = 'test-token-123';
+    const CALENDAR_TOKEN = 'private-calendar-token-456';
 
     beforeAll(async () => {
         // Wait for DB initialization
@@ -24,8 +25,8 @@ describe('Verification API', () => {
         // Update the user to have a known calendar token and active status
         await new Promise<void>((resolve, reject) => {
             db.run(
-                'UPDATE users SET calendarToken = ?, membershipStatus = ?, membershipYear = ? WHERE email = ?',
-                [CALENDAR_TOKEN, 'active', '2025/26', 'verify@example.com'],
+                'UPDATE users SET verifyToken = ?, calendarToken = ?, membershipStatus = ?, membershipYear = ? WHERE email = ?',
+                [VERIFY_TOKEN, CALENDAR_TOKEN, 'active', '2025/26', 'verify@example.com'],
                 (err) => {
                     if (err) reject(err);
                     else resolve();
@@ -38,8 +39,13 @@ describe('Verification API', () => {
         db.close();
     });
 
-    it('should verify a member by calendar token', async () => {
+    it('does not accept the private calendar token (QR uses a separate verify token)', async () => {
         const res = await request(app).get(`/api/verify/${CALENDAR_TOKEN}`);
+        expect(res.status).toBe(404);
+    });
+
+    it('should verify a member by verify token', async () => {
+        const res = await request(app).get(`/api/verify/${VERIFY_TOKEN}`);
 
         expect(res.status).toBe(200);
         expect(res.body.name).toBe('Verify Me');
@@ -79,7 +85,7 @@ describe('Verification API', () => {
         const { vi } = await import('vitest');
         const spy = vi.spyOn(db, 'get').mockImplementationOnce((query, params, cb) => cb(new Error('DB Error'), null));
 
-        const res = await request(app).get(`/api/verify/${CALENDAR_TOKEN}`);
+        const res = await request(app).get(`/api/verify/${VERIFY_TOKEN}`);
         expect(res.status).toBe(500);
         expect(res.body.error).toBe('Database error');
 
@@ -93,7 +99,7 @@ describe('Verification API', () => {
             );
         });
 
-        const res = await request(app).get(`/api/verify/${CALENDAR_TOKEN}`);
+        const res = await request(app).get(`/api/verify/${VERIFY_TOKEN}`);
         expect(res.status).toBe(200);
         expect(res.body.expiryDate).toBe('N/A');
 
@@ -112,7 +118,7 @@ describe('Verification API', () => {
             );
         });
 
-        const res = await request(app).get(`/api/verify/${CALENDAR_TOKEN}`);
+        const res = await request(app).get(`/api/verify/${VERIFY_TOKEN}`);
         expect(res.status).toBe(200);
         expect(res.body.expiryDate).toBe('31 Aug 2026');
 
