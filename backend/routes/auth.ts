@@ -215,13 +215,13 @@ router.post('/login', authLimiter, async (req, res) => {
         return res.status(500).json({ error: 'Database error' });
     }
     if (!user) {
-        console.warn(`Login failed: user not found for email "${normalizedEmail}"`);
+        console.warn('Login failed: user not found for email', JSON.stringify(normalizedEmail));
         return res.status(401).json({ error: 'Invalid email or password' });
     }
 
     const validPassword = await bcrypt.compare(password, user.passwordHash);
     if (!validPassword) {
-        console.warn(`Login failed: incorrect password for email "${normalizedEmail}"`);
+        console.warn('Login failed: incorrect password for email', JSON.stringify(normalizedEmail));
         return res.status(401).json({ error: 'Invalid email or password' });
     }
 

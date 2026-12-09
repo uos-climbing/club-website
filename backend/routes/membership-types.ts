@@ -5,7 +5,8 @@ import { authenticateToken, requireCommittee } from '../middleware/auth';
 const router = express.Router();
 
 function normalizeMembershipTypeId(input: string): string {
-    return input
+    return String(input)
+        .slice(0, 100) // bound the input before the regex passes
         .trim()
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, '_')
