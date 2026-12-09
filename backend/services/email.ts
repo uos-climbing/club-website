@@ -89,7 +89,7 @@ export const sendEmail = async (to: string, subject: string, text: string, html?
     const gmailEnabled = canUseGmail();
 
     if (!resendEnabled && !gmailEnabled) {
-        console.warn('No email provider configured. Skipping email send to:', to);
+        console.warn('No email provider configured. Skipping email send to:', JSON.stringify(to));
         return false;
     }
 
