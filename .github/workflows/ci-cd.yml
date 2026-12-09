@@ -95,7 +95,7 @@ jobs:
                       docker image prune -f
                       docker run -d --restart unless-stopped --name uos_climbing \
                         --log-opt max-size=10m --log-opt max-file=3 \
-                        -p 3000:3000 \
+                        -p 127.0.0.1:3000:3000 \
                         -v ~/data:/data \
                         -e JWT_SECRET="$JWT_SECRET" \
                         -e EMAIL_USER="$EMAIL_USER" \
@@ -144,7 +144,7 @@ jobs:
                       docker image prune -f
                       docker run -d --restart unless-stopped --name uos_climbing_beta \
                         --log-opt max-size=10m --log-opt max-file=3 \
-                        -p 3001:3000 \
+                        -p 127.0.0.1:3001:3000 \
                         -v ~/data_beta:/data \
                         -e NODE_ENV=production \
                         -e IS_BETA=true \
